@@ -13,6 +13,30 @@ const analyzeSentiment = (text) => {
   return { score: parseFloat(normalized.toFixed(3)), label };
 };
 
+// ── GET /api/destinations/reviews/featured ───────────────────
+// Latest approved, positive reviews that have a real written comment (used on the home page).
+exports.getFeatured = async (req, res, next) => {
+  try {
+    const limit = Math.min(parseInt(req.query.limit, 10) || 8, 20);
+    const result = await query(`
+      SELECT r.id, r.rating, r.comment, r.created_at,
+             u.username, d.name AS destination_name
+      FROM reviews r
+      JOIN users u ON u.id = r.user_id
+      LEFT JOIN destinations d ON d.id = r.destination_id
+      WHERE r.status = 'approved'
+        AND r.rating >= 4
+        AND r.comment IS NOT NULL
+        AND char_length(btrim(r.comment)) BETWEEN 20 AND 400
+        AND COALESCE(r.sentiment_label, 'neutral') <> 'negative'
+      ORDER BY r.created_at DESC
+      LIMIT $1
+    `, [limit]);
+    res.set('Cache-Control', 'public, max-age=60');
+    res.json({ success: true, data: result.rows });
+  } catch (err) { next(err); }
+};
+
 // ── GET /api/destinations/:id/reviews ────────────────────────
 exports.getByDestination = async (req, res, next) => {
   try {

@@ -8,6 +8,7 @@ const ctrl = require('../controllers/destinationsController');
 const reviewCtrl = require('../controllers/reviewController');
 
 // Public routes
+router.get('/reviews/featured', reviewCtrl.getFeatured);   // must stay above '/:id'
 router.get('/',    optionalAuth, ctrl.getAll);
 router.get('/:id', optionalAuth, ctrl.getOne);
 

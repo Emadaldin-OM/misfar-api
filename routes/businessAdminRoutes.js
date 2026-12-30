@@ -2,9 +2,12 @@
 const router = require('express').Router();
 const { protect, adminOnly } = require('../middleware/auth');
 const c = require('../controllers/businessAdminController');
+const partner = require('../controllers/partnerController');
 
 router.use(protect, adminOnly);
 router.get('/overview', c.overview);
+router.get('/partner-requests', partner.adminList);
+router.put('/partner-requests/:id/status', partner.adminSetStatus);
 router.get('/businesses', c.listBusinesses);
 router.put('/businesses/:id/status', c.setBusinessStatus);
 

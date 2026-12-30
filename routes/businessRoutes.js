@@ -3,6 +3,7 @@ const router = require('express').Router();
 const { protect, optionalAuth } = require('../middleware/auth');
 const { uploadDestinationPhoto } = require('../middleware/upload');
 const c = require('../controllers/businessController');
+const partner = require('../controllers/partnerController');
 
 router.get('/businesses',               optionalAuth, c.listBusinesses);
 router.get('/businesses/mine/list',     protect, c.myBusinesses);
@@ -29,6 +30,8 @@ router.get('/products',                 optionalAuth, c.listProducts);
 router.get('/products/:id',             optionalAuth, c.getProduct);
 router.post('/products/:id/order',      protect, c.orderProduct);
 router.get('/orders/me',                protect, c.myOrders);
+
+router.post('/partner-requests',          optionalAuth, partner.create);   // "Partner with Misfar" form (public)
 
 router.get('/learning',                 c.learning);
 router.get('/public-settings',          c.publicSettings);

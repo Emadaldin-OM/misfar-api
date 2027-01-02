@@ -1,98 +1,65 @@
 // controllers/chatbotController.js
 const { query } = require('../config/db');
+const { generateReply } = require('../services/chatbotEngine');
 
-// ── Simple keyword-based chatbot engine ───────────────────────
-const RESPONSES = {
-  greeting:  ['hello','hi','hey','salam','مرحبا','صباح','مساء'],
-  farewell:  ['bye','goodbye','thank','thanks','شكرا','وداع'],
-  muscat:    ['muscat','مسقط','capital','grand mosque','opera'],
-  nizwa:     ['nizwa','نزوى','fort','souq','market','nizwa fort'],
-  salalah:   ['salalah','صلالة','khareef','monsoon','dhofar'],
-  musandam:  ['musandam','مسندم','fjord','diving','khasab'],
-  jabal:     ['jabal','جبل','mountain','akhdar','shams'],
-  wadi:      ['wadi','وادي','khalid','swimming','pool'],
-  turtle:    ['turtle','ras al jinz','jinz','janz'],
-  muttrah:   ['muttrah','corniche','مطرح'],
-  trip:      ['trip','plan','itinerary','رحلة','خطة'],
-  weather:   ['weather','climate','temperature','hot','rain','best time'],
-  food:      ['food','eat','restaurant','cuisine','حلوى','shuwa','harees'],
-  budget:    ['cheap','budget','cost','price','afford','expensive'],
-  help:      ['help','how','what','where','when','?'],
-};
-
-const getBotReply = async (message) => {
-  const lower = (message || '').toLowerCase();
-
-  if (RESPONSES.greeting.some(k => lower.includes(k)))
-    return '👋 Welcome to Misfar! I\'m your Oman travel assistant. Ask me about destinations, weather, food, or trip planning!';
-  if (RESPONSES.farewell.some(k => lower.includes(k)))
-    return 'You\'re welcome! Have a wonderful trip in Oman! 🌟 Safe travels!';
-  if (RESPONSES.musandam.some(k => lower.includes(k)))
-    return '🏔 Musandam — "The Norway of Arabia" — is famous for its stunning fjords and crystal-clear waters. Best visited October–April. Great for dhow cruises, snorkeling, and dolphin watching!';
-  if (RESPONSES.nizwa.some(k => lower.includes(k)))
-    return '🏛 Nizwa Souq is open daily 8AM–6PM. Friday mornings feature a traditional goat market. Don\'t miss the silver jewelry, khanjars (daggers), and dates! Nizwa Fort is open 9AM–4PM (closed Mondays).';
-  if (RESPONSES.salalah.some(k => lower.includes(k)))
-    return '🌿 Salalah transforms into a lush green paradise during Khareef season (July–September). Flights from Muscat are ~1.5 hours. Visit Wadi Darbat, Mughsail Beach, and the frankincense souq!';
-  if (RESPONSES.jabal.some(k => lower.includes(k)))
-    return '⛰ Jabal Al Akhdar offers cool temperatures, terraced villages, and rose gardens. Jabal Shams is Oman\'s highest peak with a breathtaking "Grand Canyon" viewpoint! Best visited in winter (Nov–Feb).';
-  if (RESPONSES.wadi.some(k => lower.includes(k)))
-    return '💧 Wadi Bani Khalid has beautiful turquoise pools perfect for swimming. No entry fee! Bring water, sunscreen, and modest swimwear. Open year-round but best in cooler months.';
-  if (RESPONSES.turtle.some(k => lower.includes(k)))
-    return '🐢 Ras Al Jinz Turtle Reserve is where endangered green turtles nest. Night tours available — book in advance! Located in Al Sharqiya Governorate, about 3 hours from Muscat.';
-  if (RESPONSES.muttrah.some(k => lower.includes(k)))
-    return '🌊 Muttrah Corniche is a beautiful waterfront promenade with the historic Muttrah Souq. Perfect for an evening stroll! Close to the famous Mutrah Fish Market and several traditional restaurants.';
-  if (RESPONSES.muscat.some(k => lower.includes(k)))
-    return '🕌 Muscat is Oman\'s beautiful capital! Must-see: Sultan Qaboos Grand Mosque (closed Fridays), Muttrah Corniche, Royal Opera House, and Qurum Beach. Best visited October to April.';
-  if (RESPONSES.trip.some(k => lower.includes(k)))
-    return '🗺 I can help plan your trip! Try our AI Trip Generator — select your region, duration, budget, and interests for a personalized day-by-day itinerary. Or use the Trip Builder to plan manually!';
-  if (RESPONSES.weather.some(k => lower.includes(k)))
-    return '☀ Best time to visit Oman: October–April (pleasant 20–28°C). Summer (May–Sept) is very hot (40°C+) except Salalah which has a cool monsoon season. Always carry water when exploring!';
-  if (RESPONSES.food.some(k => lower.includes(k)))
-    return '🍽 Try Omani staples: Shuwa (slow-cooked lamb in an underground oven), Harees (wheat and lamb porridge), Mishkak (grilled skewers), Mashuai (grilled kingfish), and Halwa for dessert. Delicious!';
-  if (RESPONSES.budget.some(k => lower.includes(k)))
-    return '💰 Oman suits all budgets! Budget tips: use local restaurants (3–5 OMR/meal), take shared taxis, camp at wadis (free!), and visit free beaches. Entrance fees are usually 1–5 OMR per person.';
-  if (RESPONSES.help.some(k => lower.includes(k)))
-    return '🤔 I can tell you about Oman\'s destinations, best time to visit, local food, trip costs, and how to use Misfar. Try asking: "Tell me about Nizwa" or "What\'s the best time to visit Oman?"';
-
-  return '🌍 I\'m not sure about that — but Oman has amazing places to explore! Ask me about Nizwa, Musandam, Salalah, Jabal Akhdar, or Wadi Bani Khalid, and I\'ll tell you everything you need to know!';
+// per-visitor limiter (AI replies cost money): 20 messages / 10 minutes
+const hits = new Map();
+const limited = (req) => {
+  const ip = String(req.headers['x-forwarded-for'] || req.ip || '').split(',')[0].trim() || 'unknown';
+  const now = Date.now();
+  const list = (hits.get(ip) || []).filter((t) => now - t < 600000);
+  list.push(now);
+  hits.set(ip, list);
+  if (hits.size > 5000) for (const [k, v] of hits) if (!v.some((t) => now - t < 600000)) hits.delete(k);
+  return list.length > 20;
 };
 
 // ── POST /api/chatbot/message ─────────────────────────────────
 exports.sendMessage = async (req, res, next) => {
   try {
-    const { message, conversation_id } = req.body;
-    if (!message?.trim()) {
-      return res.status(400).json({ success: false, message: 'Message is required.' });
+    const message = String((req.body && req.body.message) || '').trim();
+    const lang = req.body && req.body.lang === 'ar' ? 'ar' : 'en';
+    if (!message) return res.status(400).json({ success: false, message: 'Message is required.' });
+    if (message.length > 600) return res.status(400).json({ success: false, message: lang === 'ar' ? 'الرسالة طويلة جدًا (الحد 600 حرف).' : 'Message is too long (max 600 characters).' });
+    if (limited(req)) return res.status(429).json({ success: false, message: lang === 'ar' ? 'أرسلت رسائل كثيرة. يرجى الانتظار قليلًا ثم المحاولة مرة أخرى.' : 'You are sending messages too fast. Please wait a little and try again.' });
+
+    const userId = req.user ? req.user.id : null;
+    let conversationId = (req.body && req.body.conversation_id) || null;
+
+    // only continue a conversation that belongs to this visitor
+    let history = [];
+    if (conversationId) {
+      try {
+        const own = await query('SELECT id FROM chatbot_conversations WHERE id::text = $1 AND user_id IS NOT DISTINCT FROM $2::uuid', [String(conversationId), userId]);
+        if (!own.rows.length) conversationId = null;
+        else {
+          const h = await query(
+            'SELECT role, message FROM chatbot_messages WHERE conversation_id = $1 ORDER BY created_at DESC LIMIT 8',
+            [own.rows[0].id]
+          );
+          history = h.rows.reverse();
+        }
+      } catch { conversationId = null; }
     }
 
-    const botReply = await getBotReply(message);
+    const { reply, source } = await generateReply({ message, langHint: lang, history });
 
-    // Save conversation (silently ignore DB errors — chatbot still works without DB)
-    let conversationId = conversation_id;
+    // Save conversation (the chatbot still answers if saving fails)
     try {
       if (!conversationId) {
-        const conv = await query(`
-          INSERT INTO chatbot_conversations (user_id, session_id)
-          VALUES ($1, $2) RETURNING id
-        `, [req.user?.id || null, `session_${Date.now()}`]);
-        conversationId = conv.rows[0]?.id;
+        const conv = await query(
+          'INSERT INTO chatbot_conversations (user_id, session_id) VALUES ($1, $2) RETURNING id',
+          [userId, `session_${Date.now()}`]
+        );
+        conversationId = conv.rows[0] && conv.rows[0].id;
       }
       if (conversationId) {
-        await query(`
-          INSERT INTO chatbot_messages (conversation_id, role, content)
-          VALUES ($1, 'user', $2)
-        `, [conversationId, message]);
-        await query(`
-          INSERT INTO chatbot_messages (conversation_id, role, content)
-          VALUES ($1, 'bot', $2)
-        `, [conversationId, botReply]);
+        await query("INSERT INTO chatbot_messages (conversation_id, role, message) VALUES ($1, 'user', $2)", [conversationId, message]);
+        await query("INSERT INTO chatbot_messages (conversation_id, role, message) VALUES ($1, 'bot', $2)", [conversationId, reply]);
       }
-    } catch { /* DB saving failed silently — chatbot still responds */ }
+    } catch (e) { console.error('[chatbot] could not save conversation:', e.message); }
 
-    res.json({
-      success: true,
-      data: { reply: botReply, conversation_id: conversationId }
-    });
+    res.json({ success: true, data: { reply, conversation_id: conversationId, source } });
   } catch (err) { next(err); }
 };
 

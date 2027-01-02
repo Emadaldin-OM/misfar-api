@@ -4,6 +4,7 @@ const { protect, optionalAuth } = require('../middleware/auth');
 const { uploadDestinationPhoto } = require('../middleware/upload');
 const c = require('../controllers/businessController');
 const partner = require('../controllers/partnerController');
+const support = require('../controllers/supportController');
 
 router.get('/businesses',               optionalAuth, c.listBusinesses);
 router.get('/businesses/mine/list',     protect, c.myBusinesses);
@@ -32,6 +33,7 @@ router.post('/products/:id/order',      protect, c.orderProduct);
 router.get('/orders/me',                protect, c.myOrders);
 
 router.post('/partner-requests',          optionalAuth, partner.create);   // "Partner with Misfar" form (public)
+router.post('/support-requests',          optionalAuth, support.create);   // Support page form (public)
 
 router.get('/learning',                 c.learning);
 router.get('/public-settings',          c.publicSettings);

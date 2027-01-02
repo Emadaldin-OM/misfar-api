@@ -19,7 +19,7 @@ const { optionalAuth: optAuth } = require('../middleware/auth');
 const chatCtrl = require('../controllers/chatbotController');
 
 chatRouter.post('/message', optAuth, [
-  body('message').trim().notEmpty().withMessage('Message is required.'),
+  body('message').trim().notEmpty().withMessage('Message is required.').isLength({ max: 600 }).withMessage('Message is too long.'),
 ], validate, chatCtrl.sendMessage);
 
 module.exports.chatRouter = chatRouter;
